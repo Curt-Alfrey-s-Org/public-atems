@@ -166,7 +166,7 @@ sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com --non-i
 
 ### HTTPS server (after the certificate files exist)
 
-Replace `/etc/nginx/sites-available/atems` with the HTTP server plus this TLS server.
+Do not replace the HTTP site with this file until `openssl list -tls1_3 -tls-groups` shows `X25519MLKEM768`. If it does not, stop. OpenSSL 3.5 or newer is required, and the port 443 server stays uninstalled.
 nginx keeps every `ssl_protocols` value it sees in one server, so this file has
 one `ssl_protocols` line.
 
@@ -205,18 +205,14 @@ server {
     # ssl_ciphers again (nginx -t then fails) and puts ssl_dhparam back.
     ssl_certificate /etc/letsencrypt/live/atems.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/atems.example.com/privkey.pem;
-    # NSA CSA PP-26-4956. TLS 1.2 is ECDHE + AES-256-GCM only.
-    # Groups is unset so OpenSSL defaults apply. Do not pin secp384r1.
-    # The install step replaces the marker below with
-    # X25519MLKEM768/secp384r1 when that group exists. The slash is a
-    # higher preference tier (a secp384r1 key share gets HelloRetryRequest).
-    # A colon does not prefer the earlier name. OpenSSL 3.0 rejects "?"
-    # and does not implement X25519MLKEM768, so the marker stays a comment.
+    # NSA CSA PP-26-4956. This server is TLS 1.3 only. One ssl_protocols line.
+    # Groups is unset in this sample. Do not pin secp384r1. OpenSSL 3.0
+    # rejects "?" and the name X25519MLKEM768, so nginx -t of this sample
+    # still passes. The install step writes "Groups X25519MLKEM768" only
+    # when that group exists, and does not install this server otherwise.
     # ssl_conf_command needs nginx 1.19.4+. RSA is not post-quantum.
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_prefer_server_ciphers off;
+    ssl_protocols TLSv1.3;
     ssl_session_tickets off;
-    ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
     ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
     # TLS_GROUPS_LINE
 
@@ -262,15 +258,20 @@ server {
 
 ### Enable HTTPS
 
-The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server.
+The certificate files from the previous step are already on disk. Replace the HTTP site with the TLS server above only after the probe below succeeds. This reload is the first time nginx loads the port 443 server.
 
 ```bash
-# Insert the hybrid group only when this OpenSSL has it. Otherwise Groups
-# stays unset (OpenSSL defaults). OpenSSL 3.0 rejects "?" and does not
-# implement X25519MLKEM768, so the marker stays a comment and nginx -t passes.
-if openssl list -tls1_3 -tls-groups 2>/dev/null | grep -q X25519MLKEM768; then
-  sudo sed -i 's|^[[:space:]]*# TLS_GROUPS_LINE$|    ssl_conf_command Groups X25519MLKEM768/secp384r1;|' /etc/nginx/sites-available/atems
+# Do not write the port 443 server unless this OpenSSL has the hybrid group.
+if ! openssl list -tls1_3 -tls-groups 2>/dev/null | grep -q X25519MLKEM768; then
+  echo "OpenSSL 3.5 or newer is required for the hybrid key exchange (X25519MLKEM768)."
+  echo "The port 443 server was not installed."
+  exit 1
 fi
+
+# Probe passed. Now replace /etc/nginx/sites-available/atems with the HTTP
+# server plus the TLS server above. Groups in that file is still the comment.
+# Write the hybrid name only, with no classical group.
+sudo sed -i 's|^[[:space:]]*# TLS_GROUPS_LINE$|    ssl_conf_command Groups X25519MLKEM768;|' /etc/nginx/sites-available/atems
 
 sudo nginx -t
 sudo systemctl reload nginx
