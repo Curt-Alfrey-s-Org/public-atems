@@ -18,7 +18,7 @@ This guide covers deploying ATEMS on Ubuntu Pro with Nginx as a reverse proxy.
 
 ```bash
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y python3 python3-pip python3-venv nginx certbot python3-certbot-nginx git
+sudo apt install -y python3 python3-pip python3-venv nginx certbot git
 ```
 
 ---
@@ -121,7 +121,54 @@ sudo systemctl status atems
 
 ## 4. Configure Nginx
 
-Create `/etc/nginx/sites-available/atems`:
+Write the HTTP site first. Do not add the port 443 server until certbot has
+written `fullchain.pem` and `privkey.pem`. `nginx -t` fails when those files
+are missing, so nginx never starts and cannot serve
+`/.well-known/acme-challenge/` from `/var/www/certbot`.
+
+`ssl_conf_command` exists only on nginx 1.19.4 or newer. Ubuntu 24.04's nginx
+1.24 package has it. Do not copy this TLS server onto nginx 1.18.
+
+Create `/etc/nginx/sites-available/atems` with only this HTTP server:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name atems.example.com;
+
+    # Certbot challenge. This location is served before the redirect.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$server_name$request_uri;
+    }
+}
+```
+
+### Enable HTTP and obtain the certificate
+
+```bash
+sudo ln -sfn /etc/nginx/sites-available/atems /etc/nginx/sites-enabled/atems
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo mkdir -p /var/www/certbot
+
+# The file has no ssl_certificate lines, so this passes before the cert exists.
+sudo nginx -t
+sudo systemctl reload nginx
+
+# Webroot issuance does not edit nginx. Do not use `certbot --nginx`:
+# that installer inserts options-ssl-nginx.conf (a second ssl_ciphers) and ssl_dhparam.
+sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com --non-interactive --agree-tos -m operator@example.com
+```
+
+### HTTPS server (after the certificate files exist)
+
+Replace `/etc/nginx/sites-available/atems` with the HTTP server plus this TLS server.
+nginx keeps every `ssl_protocols` value it sees in one server, so this file has
+one `ssl_protocols` line.
 
 ```nginx
 # Rate limiting
@@ -137,13 +184,11 @@ server {
     listen 80;
     listen [::]:80;
     server_name atems.example.com;
-    
-    # Certbot challenge
+
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
     }
-    
-    # Redirect all other traffic to HTTPS
+
     location / {
         return 301 https://$server_name$request_uri;
     }
@@ -155,11 +200,25 @@ server {
     listen [::]:443 ssl http2;
     server_name atems.example.com;
 
-    # SSL certificates (managed by Certbot)
+    # Certificates only. Do not include options-ssl-nginx.conf or ssl_dhparam.
+    # certbot --nginx inserts that include when it is absent, which sets
+    # ssl_ciphers again (nginx -t then fails) and puts ssl_dhparam back.
     ssl_certificate /etc/letsencrypt/live/atems.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/atems.example.com/privkey.pem;
-    include /etc/letsencrypt/options-ssl-nginx.conf;
-    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    # NSA CSA PP-26-4956. TLS 1.2 is ECDHE + AES-256-GCM only.
+    # Groups is unset so OpenSSL defaults apply. Do not pin secp384r1.
+    # The install step replaces the marker below with
+    # X25519MLKEM768/secp384r1 when that group exists. The slash is a
+    # higher preference tier (a secp384r1 key share gets HelloRetryRequest).
+    # A colon does not prefer the earlier name. OpenSSL 3.0 rejects "?"
+    # and does not implement X25519MLKEM768, so the marker stays a comment.
+    # ssl_conf_command needs nginx 1.19.4+. RSA is not post-quantum.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+    ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
+    # TLS_GROUPS_LINE
 
     # Security headers
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
@@ -201,20 +260,19 @@ server {
 }
 ```
 
-### Enable Site and Obtain SSL Certificate
+### Enable HTTPS
+
+The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server.
 
 ```bash
-# Enable site
-sudo ln -s /etc/nginx/sites-available/atems /etc/nginx/sites-enabled/
-sudo rm -f /etc/nginx/sites-enabled/default
+# Insert the hybrid group only when this OpenSSL has it. Otherwise Groups
+# stays unset (OpenSSL defaults). OpenSSL 3.0 rejects "?" and does not
+# implement X25519MLKEM768, so the marker stays a comment and nginx -t passes.
+if openssl list -tls1_3 -tls-groups 2>/dev/null | grep -q X25519MLKEM768; then
+  sudo sed -i 's|^[[:space:]]*# TLS_GROUPS_LINE$|    ssl_conf_command Groups X25519MLKEM768/secp384r1;|' /etc/nginx/sites-available/atems
+fi
 
-# Test configuration
 sudo nginx -t
-
-# Obtain SSL certificate
-sudo certbot --nginx -d atems.example.com --non-interactive --agree-tos -m operator@example.com
-
-# Reload nginx
 sudo systemctl reload nginx
 ```
 
