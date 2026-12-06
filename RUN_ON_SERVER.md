@@ -58,7 +58,10 @@ Everything runs on the server. Repo lives there; build and run there.
 
 9. **HTTPS (Let's Encrypt):**
    ```bash
-   sudo certbot --nginx -d atems.example.com
+   sudo mkdir -p /var/www/certbot
+   sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com
+   # Add the port 443 server from NGINX_DEPLOYMENT.md only after fullchain.pem exists.
+   # Do not use certbot --nginx.
    ```
 
 10. **DNS:** Cloudflare A record `atems.example.com` → 192.0.2.22

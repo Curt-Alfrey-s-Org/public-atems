@@ -68,6 +68,6 @@ flask db upgrade
 | One-time: DB       | On server: `flask db upgrade` |
 | One-time: systemd  | Copy `atems.service` → /etc/systemd/system/, daemon-reload, enable, start |
 | One-time: Nginx    | Copy `web-sites-server/nginx-atems.conf` → /etc/nginx/sites-available/atems, link to sites-enabled, test, reload |
-| One-time: HTTPS    | Run `sudo certbot --nginx -d atems.example.com` |
+| One-time: HTTPS    | Follow `NGINX_DEPLOYMENT.md`: HTTP site and `nginx -t` first, then `sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com`. Do not use `certbot --nginx`. |
 | One-time: DNS      | Cloudflare A record atems.example.com → 192.0.2.22 |
 | Update             | `sudo systemctl restart atems` |
