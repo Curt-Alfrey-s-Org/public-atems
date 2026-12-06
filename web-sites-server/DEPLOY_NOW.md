@@ -67,7 +67,7 @@ Use this to deploy to the Ubuntu server (e.g. 192.0.2.22) so the app is live at 
    cd ..
    ```
 
-6. **Nginx** (one-time): Copy `nginx-atems.conf` to `/etc/nginx/sites-available/atems`, enable, and reload Nginx.
+6. **Nginx bootstrap** (one-time): Copy `nginx-atems.conf` to `/etc/nginx/sites-available/atems`, enable, `nginx -t`, and reload. It serves only `/.well-known/acme-challenge/` and does not proxy the app. Then `sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com` and run the Enable HTTPS installer in `NGINX_DEPLOYMENT.md`. Do not use `certbot --nginx`. Copying the port 80 file is not the finished site.
 
 7. **Start ATEMS** (one-time, then systemd keeps it running):
    - From Mint: `scp web-sites-server/atems.service operator@192.0.2.22:~/`
@@ -110,6 +110,7 @@ sudo systemctl restart atems
 | One-time: .env     | Copy .env.example to .env, set SECRET_KEY, DB URI, DEBUG=False |
 | One-time: DB       | On server: `flask db upgrade` |
 | One-time: systemd  | Copy `atems.service` → /etc/systemd/system/, daemon-reload, enable, start |
-| One-time: Nginx    | Copy `nginx-atems.conf` → /etc/nginx/sites-available/atems, enable, reload |
+| One-time: Nginx    | Copy `nginx-atems.conf` (ACME challenge only, no app proxy), enable, `nginx -t`, reload |
+| One-time: HTTPS    | `sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com`, then run the Enable HTTPS installer in `NGINX_DEPLOYMENT.md`. Do not use `certbot --nginx`. |
 | One-time: DNS      | Cloudflare A record atems.example.com → 192.0.2.22 |
 | Update             | `sudo systemctl restart atems` |

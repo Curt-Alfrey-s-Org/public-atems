@@ -129,34 +129,20 @@ are missing, so nginx never starts and cannot serve
 `ssl_conf_command` exists only on nginx 1.19.4 or newer. Ubuntu 24.04's nginx
 1.24 package has it. Do not copy this TLS server onto nginx 1.18.
 
-Create `/etc/nginx/sites-available/atems` with only this HTTP server. It serves the app and the ACME path. It does not redirect to HTTPS. That redirect is added only after port 443 is installed and `nginx -t` passes.
+Create `/etc/nginx/sites-available/atems` with only this HTTP server, or copy `web-sites-server/nginx-atems.conf`. It serves `/.well-known/acme-challenge/` and does not proxy the app. It does not redirect to HTTPS. That redirect is added by the Enable HTTPS installer after the certificate exists and `nginx -t` passes. Copying this file is not the finished site.
 
 ```nginx
-upstream atems_app {
-    server unix:/var/www/atems/atems.sock fail_timeout=0;
-}
-
 server {
     listen 80;
     listen [::]:80;
     server_name atems.example.com;
-
-    client_max_body_size 10M;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
     }
 
     location / {
-        proxy_pass http://atems_app;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_redirect off;
-        proxy_connect_timeout 120s;
-        proxy_send_timeout 120s;
-        proxy_read_timeout 120s;
+        return 404;
     }
 }
 ```
