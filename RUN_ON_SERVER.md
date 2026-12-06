@@ -56,7 +56,7 @@ Everything runs on the server. Repo lives there; build and run there.
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-9. **HTTPS.** Obtain the certificate before enabling the port 443 server. `certbot certonly` does not edit nginx. Then run the **Enable HTTPS** installer in `NGINX_DEPLOYMENT.md` (the bash block under that heading). That installer proxies to `127.0.0.1:5000`. `gunicorn.conf.py` sets `bind` to that address, and `atems.service` loads that file with no `--bind` override. It does not use `atems.sock`. Do not use `certbot --nginx`. Do not stop after the port 80 file.
+9. **HTTPS.** Obtain the certificate before enabling the port 443 server. `certbot certonly` does not edit nginx. Then run the **Enable HTTPS** installer in `NGINX_DEPLOYMENT.md` (the bash block under that heading). That installer proxies to `127.0.0.1:5000`. On a host install, `atems.service` passes `--bind 127.0.0.1:5000`, which overrides `gunicorn.conf.py`. That config file binds `0.0.0.0:5000` for Docker only. Compose publishes `127.0.0.1:5000:5000` and does not publish `0.0.0.0` on the host. It does not use `atems.sock`. Do not use `certbot --nginx`. Do not stop after the port 80 file.
    ```bash
    sudo mkdir -p /var/www/certbot
    sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com

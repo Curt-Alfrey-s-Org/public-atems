@@ -67,7 +67,7 @@ Use this to deploy to the Ubuntu server (e.g. 192.0.2.22) so the app is live at 
    cd ..
    ```
 
-6. **Nginx bootstrap** (one-time): Copy `nginx-atems.conf` to `/etc/nginx/sites-available/atems`, enable, `nginx -t`, and reload. It serves only `/.well-known/acme-challenge/` and does not proxy the app. Then `sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com` and run the Enable HTTPS installer in `NGINX_DEPLOYMENT.md`. That installer proxies to `127.0.0.1:5000`. `gunicorn.conf.py` sets `bind` to that address, and `atems.service` loads that file with no `--bind` override. Do not use `certbot --nginx`. Copying the port 80 file is not the finished site.
+6. **Nginx bootstrap** (one-time): Copy `nginx-atems.conf` to `/etc/nginx/sites-available/atems`, enable, `nginx -t`, and reload. It serves only `/.well-known/acme-challenge/` and does not proxy the app. Then `sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com` and run the Enable HTTPS installer in `NGINX_DEPLOYMENT.md`. That installer proxies to `127.0.0.1:5000`. On a host install, `atems.service` passes `--bind 127.0.0.1:5000`, which overrides `gunicorn.conf.py`. That config file binds `0.0.0.0:5000` for Docker only. Compose publishes `127.0.0.1:5000:5000` and does not publish `0.0.0.0` on the host. Do not use `certbot --nginx`. Copying the port 80 file is not the finished site.
 
 7. **Start ATEMS** (one-time, then systemd keeps it running):
    - From Mint: `scp web-sites-server/atems.service operator@192.0.2.22:~/`

@@ -1,4 +1,6 @@
 # systemd unit for ATEMS (ansible user)
+# --bind overrides gunicorn.conf.py. That file listens on 0.0.0.0:5000 for
+# Docker. This host unit listens on loopback only.
 # Copy to /etc/systemd/system/atems.service then:
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now atems
@@ -13,7 +15,7 @@ User=ansible
 Group=ansible
 WorkingDirectory=/home/operator/atems
 Environment="PATH=/home/operator/atems/.venv/bin"
-ExecStart=/home/operator/atems/.venv/bin/gunicorn -c /home/operator/atems/gunicorn.conf.py "atems:create_app()"
+ExecStart=/home/operator/atems/.venv/bin/gunicorn -c /home/operator/atems/gunicorn.conf.py --bind 127.0.0.1:5000 "atems:create_app()"
 Restart=on-failure
 RestartSec=5
 

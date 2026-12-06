@@ -1,11 +1,14 @@
-# Gunicorn config. atems.service loads this file and does not pass --bind.
-# Listen on loopback only so clients cannot skip the TLS listener on port 443.
-# This file does not create atems.sock.
+# Docker bind. The image starts gunicorn with this file and no --bind flag.
+# Compose publishes 127.0.0.1:5000:5000. Docker forwards that host port to the
+# container interface, so the process inside the container must listen on
+# 0.0.0.0:5000. Do not publish 0.0.0.0 on the host.
+# atems.service passes --bind 127.0.0.1:5000, which overrides this file on a
+# host install. This file does not create atems.sock.
 # Multiple workers improve throughput (parallel request handling).
 # With PostgreSQL, we can use multiple workers safely (no "database is locked" issues).
 import os
 
-bind = "127.0.0.1:5000"
+bind = "0.0.0.0:5000"
 
 # WEB_CONCURRENCY (Heroku-style) or GUNICORN_WORKERS; default 4 for PostgreSQL
 # For SQLite, use 1 worker to avoid locking issues
