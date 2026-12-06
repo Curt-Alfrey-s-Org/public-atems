@@ -129,21 +129,29 @@ are missing, so nginx never starts and cannot serve
 `ssl_conf_command` exists only on nginx 1.19.4 or newer. Ubuntu 24.04's nginx
 1.24 package has it. Do not copy this TLS server onto nginx 1.18.
 
-Create `/etc/nginx/sites-available/atems` with only this HTTP server:
+Create `/etc/nginx/sites-available/atems` with only this HTTP server. It serves the app and the ACME path. It does not redirect to HTTPS. That redirect is added only after port 443 is installed and `nginx -t` passes.
 
 ```nginx
+upstream atems_app {
+    server unix:/var/www/atems/atems.sock fail_timeout=0;
+}
+
 server {
     listen 80;
     listen [::]:80;
     server_name atems.example.com;
 
-    # Certbot challenge. This location is served before the redirect.
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
     }
 
     location / {
-        return 301 https://$server_name$request_uri;
+        proxy_pass http://atems_app;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
     }
 }
 ```
@@ -179,7 +187,8 @@ upstream atems_app {
     server unix:/var/www/atems/atems.sock fail_timeout=0;
 }
 
-# HTTP -> HTTPS redirect
+# After port 443 is up, serve the ACME path and redirect every other request.
+# A server-level redirect would block renewal.
 server {
     listen 80;
     listen [::]:80;
@@ -190,7 +199,7 @@ server {
     }
 
     location / {
-        return 301 https://$server_name$request_uri;
+        return 301 https://$host$request_uri;
     }
 }
 
@@ -281,7 +290,8 @@ upstream atems_app {
     server unix:/var/www/atems/atems.sock fail_timeout=0;
 }
 
-# HTTP -> HTTPS redirect
+# After port 443 is up, serve the ACME path and redirect every other request.
+# A server-level redirect would block renewal.
 server {
     listen 80;
     listen [::]:80;
@@ -292,7 +302,7 @@ server {
     }
 
     location / {
-        return 301 https://$server_name$request_uri;
+        return 301 https://$host$request_uri;
     }
 }
 
