@@ -141,6 +141,8 @@ server {
     listen [::]:80;
     server_name atems.example.com;
 
+    client_max_body_size 10M;
+
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
     }
@@ -152,6 +154,9 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_redirect off;
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
     }
 }
 ```
@@ -174,9 +179,13 @@ sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com --non-i
 
 ### HTTPS server (after the certificate files exist)
 
-Do not replace the HTTP site with this file until `openssl list -tls1_3 -tls-groups` shows `X25519MLKEM768`. If it does not, stop. OpenSSL 3.5 or newer is required, and the port 443 server stays uninstalled.
-nginx keeps every `ssl_protocols` value it sees in one server, so this file has
-one `ssl_protocols` line.
+Once `fullchain.pem` and `privkey.pem` exist, install HTTPS. Do not leave the app on cleartext HTTP.
+
+Copying the sample below without the installer leaves Groups unset. Do not pin `secp384r1`. OpenSSL 3.0 rejects `?` and the name `X25519MLKEM768`, so `nginx -t` of this sample still passes.
+
+The installer probes `openssl list -tls1_3 -tls-groups`. When `X25519MLKEM768` is present, it installs TLS 1.3 only and sets Groups to that name. When it is absent, it still installs HTTPS. That profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, TLS 1.3, and Groups left unset.
+
+nginx keeps every `ssl_protocols` value it sees in one server, so each file has one `ssl_protocols` line.
 
 ```nginx
 # Rate limiting
@@ -199,7 +208,7 @@ server {
     }
 
     location / {
-        return 301 https://$host$request_uri;
+        return 301 https://$server_name$request_uri;
     }
 }
 
@@ -214,12 +223,12 @@ server {
     # ssl_ciphers again (nginx -t then fails) and puts ssl_dhparam back.
     ssl_certificate /etc/letsencrypt/live/atems.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/atems.example.com/privkey.pem;
-    # NSA CSA PP-26-4956. This server is TLS 1.3 only. One ssl_protocols line.
-    # Groups is unset in this sample. Do not pin secp384r1. OpenSSL 3.0
+    # NSA CSA PP-26-4956 when the installer finds X25519MLKEM768:
+    # TLS 1.3 only and Groups X25519MLKEM768. Copying this sample without
+    # the installer leaves Groups unset. Do not pin secp384r1. OpenSSL 3.0
     # rejects "?" and the name X25519MLKEM768, so nginx -t of this sample
-    # still passes. The install step writes "Groups X25519MLKEM768" only
-    # when that group exists, and does not install this server otherwise.
-    # ssl_conf_command needs nginx 1.19.4+. RSA is not post-quantum.
+    # still passes. ssl_conf_command needs nginx 1.19.4+. RSA is not
+    # post-quantum.
     ssl_protocols TLSv1.3;
     ssl_session_tickets off;
     ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
@@ -267,21 +276,20 @@ server {
 
 ### Enable HTTPS
 
-The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server. The commands below write that server, including the `# TLS_GROUPS_LINE` marker, into the site file before `sed`. If `nginx -t` fails, the HTTP-only site is put back.
+The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server. When the hybrid group is present, the commands write TLS 1.3 only and then set Groups to `X25519MLKEM768`. When it is absent, they still write HTTPS, labeled not post-quantum, and leave Groups unset. If `nginx -t` fails, the previous site is put back. Port 80 redirects with `$server_name` only in these HTTPS files, and still serves the ACME path.
 
 ```bash
-# Do not write the port 443 server unless this OpenSSL has the hybrid group.
-if ! openssl list -tls1_3 -tls-groups 2>/dev/null | grep -q X25519MLKEM768; then
-  echo "OpenSSL 3.5 or newer is required for the hybrid key exchange (X25519MLKEM768)."
-  echo "The port 443 server was not installed."
+if [[ ! -f /etc/letsencrypt/live/atems.example.com/fullchain.pem || ! -f /etc/letsencrypt/live/atems.example.com/privkey.pem ]]; then
+  echo "Certificate files are not on disk. The port 443 server was not installed."
   exit 1
 fi
 
-# Keep the HTTP-only file. The site file on disk does not contain the marker yet.
+# Keep the site that is already installed. A failed nginx -t restores this file.
 sudo cp /etc/nginx/sites-available/atems /etc/nginx/sites-available/atems.http-only
 
-# Write the full TLS server, marker included, before sed.
-sudo tee /etc/nginx/sites-available/atems >/dev/null <<'EOF'
+if openssl list -tls1_3 -tls-groups 2>/dev/null | grep -q X25519MLKEM768; then
+  echo "X25519MLKEM768 is present. Installing TLS 1.3 only with Groups X25519MLKEM768."
+  sudo tee /etc/nginx/sites-available/atems >/dev/null <<'EOF'
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
@@ -302,7 +310,7 @@ server {
     }
 
     location / {
-        return 301 https://$host$request_uri;
+        return 301 https://$server_name$request_uri;
     }
 }
 
@@ -349,13 +357,85 @@ server {
     }
 }
 EOF
+  # Hybrid name only. No secp384r1 and no "?" prefix.
+  sudo sed -i 's|^[[:space:]]*# TLS_GROUPS_LINE$|    ssl_conf_command Groups X25519MLKEM768;|' /etc/nginx/sites-available/atems
+else
+  echo "X25519MLKEM768 is not available. This HTTPS profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3. Groups left unset."
+  sudo tee /etc/nginx/sites-available/atems >/dev/null <<'EOF'
+# Rate limiting
+limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# Hybrid name only. No secp384r1 and no "?" prefix.
-sudo sed -i 's|^[[:space:]]*# TLS_GROUPS_LINE$|    ssl_conf_command Groups X25519MLKEM768;|' /etc/nginx/sites-available/atems
+# Upstream
+upstream atems_app {
+    server unix:/var/www/atems/atems.sock fail_timeout=0;
+}
+
+# After port 443 is up, serve the ACME path and redirect every other request.
+# A server-level redirect would block renewal.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name atems.example.com;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$server_name$request_uri;
+    }
+}
+
+# HTTPS server. This profile is not post-quantum.
+# TLS 1.2 is limited to ECDHE and AES-256-GCM. TLS 1.3 is enabled.
+# Groups is unset. Do not pin secp384r1.
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name atems.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/atems.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/atems.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_session_tickets off;
+    ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    access_log /var/log/nginx/atems_access.log;
+    error_log /var/log/nginx/atems_error.log;
+    client_max_body_size 10M;
+
+    location /static {
+        alias /var/www/atems/static;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location / {
+        limit_req zone=atems_limit burst=20 nodelay;
+        proxy_pass http://atems_app;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+    }
+}
+EOF
+fi
 
 if ! sudo nginx -t; then
   sudo cp /etc/nginx/sites-available/atems.http-only /etc/nginx/sites-available/atems
-  echo "nginx -t failed. The HTTP-only site was restored. The port 443 server was not installed."
+  echo "nginx -t failed. The previous site was restored."
   exit 1
 fi
 sudo systemctl reload nginx
