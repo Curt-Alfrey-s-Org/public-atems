@@ -183,7 +183,7 @@ Once `fullchain.pem` and `privkey.pem` exist, install HTTPS. Do not leave the ap
 
 Copying the sample below without the installer leaves Groups unset. Do not pin `secp384r1`. OpenSSL 3.0 rejects `?` and the name `X25519MLKEM768`, so `nginx -t` of this sample still passes.
 
-The installer probes `openssl list -tls1_3 -tls-groups`. When `X25519MLKEM768` is present, it installs TLS 1.3 only and sets Groups to that name. When it is absent, it still installs HTTPS. That profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, TLS 1.3, and Groups left unset.
+The installer probes `openssl list -tls1_3 -tls-groups` and `nginx -v`. When `X25519MLKEM768` is present and nginx is 1.19.4 or newer, it installs TLS 1.3 only and sets Groups to that name with `ssl_conf_command`. When the group is absent, it still installs HTTPS. That profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, TLS 1.3, and Groups left unset. `ssl_conf_command` is written only when nginx is 1.19.4 or newer. On nginx 1.18 the same profile omits that directive. Do not pin `secp384r1`.
 
 nginx keeps every `ssl_protocols` value it sees in one server, so each file has one `ssl_protocols` line.
 
@@ -276,7 +276,7 @@ server {
 
 ### Enable HTTPS
 
-The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server. When the hybrid group is present, the commands write TLS 1.3 only and then set Groups to `X25519MLKEM768`. When it is absent, they still write HTTPS, labeled not post-quantum, and leave Groups unset. If `nginx -t` fails, the previous site is put back. Port 80 redirects with `$server_name` only in these HTTPS files, and still serves the ACME path.
+The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server. When the hybrid group is present and `nginx -v` is 1.19.4 or newer, the commands write TLS 1.3 only and then set Groups to `X25519MLKEM768`. When the group is absent, they still write HTTPS, labeled not post-quantum, and leave Groups unset. `ssl_conf_command` is included only on nginx 1.19.4 or newer. On nginx 1.18 that profile keeps TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3, and omits the directive. If `nginx -t` fails, the previous site is put back. Port 80 redirects with `$server_name` only in these HTTPS files, and still serves the ACME path.
 
 ```bash
 if [[ ! -f /etc/letsencrypt/live/atems.example.com/fullchain.pem || ! -f /etc/letsencrypt/live/atems.example.com/privkey.pem ]]; then
@@ -287,7 +287,14 @@ fi
 # Keep the site that is already installed. A failed nginx -t restores this file.
 sudo cp /etc/nginx/sites-available/atems /etc/nginx/sites-available/atems.http-only
 
-if openssl list -tls1_3 -tls-groups 2>/dev/null | grep -q X25519MLKEM768; then
+# ssl_conf_command arrived in nginx 1.19.4. nginx 1.18 rejects the directive.
+nginx_ver=$(nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9][0-9.]*\).*|\1|p')
+nginx_ssl_conf=0
+if [[ -n "$nginx_ver" ]] && printf '%s\n%s\n' '1.19.4' "$nginx_ver" | sort -C -V; then
+  nginx_ssl_conf=1
+fi
+
+if [[ "$nginx_ssl_conf" -eq 1 ]] && openssl list -tls1_3 -tls-groups 2>/dev/null | grep -q X25519MLKEM768; then
   echo "X25519MLKEM768 is present. Installing TLS 1.3 only with Groups X25519MLKEM768."
   sudo tee /etc/nginx/sites-available/atems >/dev/null <<'EOF'
 # Rate limiting
@@ -359,7 +366,7 @@ server {
 EOF
   # Hybrid name only. No secp384r1 and no "?" prefix.
   sudo sed -i 's|^[[:space:]]*# TLS_GROUPS_LINE$|    ssl_conf_command Groups X25519MLKEM768;|' /etc/nginx/sites-available/atems
-else
+elif [[ "$nginx_ssl_conf" -eq 1 ]]; then
   echo "X25519MLKEM768 is not available. This HTTPS profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3. Groups left unset."
   sudo tee /etc/nginx/sites-available/atems >/dev/null <<'EOF'
 # Rate limiting
@@ -400,6 +407,77 @@ server {
     ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
     ssl_session_tickets off;
     ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    access_log /var/log/nginx/atems_access.log;
+    error_log /var/log/nginx/atems_error.log;
+    client_max_body_size 10M;
+
+    location /static {
+        alias /var/www/atems/static;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location / {
+        limit_req zone=atems_limit burst=20 nodelay;
+        proxy_pass http://atems_app;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+    }
+}
+EOF
+else
+  echo "nginx ${nginx_ver:-unknown} is older than 1.19.4, so ssl_conf_command is omitted. This HTTPS profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3. Groups left unset. Do not pin secp384r1."
+  sudo tee /etc/nginx/sites-available/atems >/dev/null <<'EOF'
+# Rate limiting
+limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
+
+# Upstream
+upstream atems_app {
+    server unix:/var/www/atems/atems.sock fail_timeout=0;
+}
+
+# After port 443 is up, serve the ACME path and redirect every other request.
+# A server-level redirect would block renewal.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name atems.example.com;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$server_name$request_uri;
+    }
+}
+
+# HTTPS server. This profile is not post-quantum.
+# nginx 1.18 has no ssl_conf_command. TLS 1.2 is limited to ECDHE and
+# AES-256-GCM. TLS 1.3 is enabled. Groups is unset. Do not pin secp384r1.
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name atems.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/atems.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/atems.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_session_tickets off;
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
