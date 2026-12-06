@@ -1,4 +1,5 @@
-# Gunicorn config — bind 0.0.0.0 for reverse proxy (Nginx) reachability
+# Gunicorn config. atems.service starts this file. It listens on port 5000
+# and does not create atems.sock. Nginx reaches it at 127.0.0.1:5000.
 # Multiple workers improve throughput (parallel request handling).
 # With PostgreSQL, we can use multiple workers safely (no "database is locked" issues).
 import os

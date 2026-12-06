@@ -82,7 +82,7 @@ WorkingDirectory=/var/www/atems
 Environment="PATH=/var/www/atems/.venv/bin"
 ExecStart=/var/www/atems/.venv/bin/gunicorn \
     --workers 4 \
-    --bind unix:/var/www/atems/atems.sock \
+    --bind 127.0.0.1:5000 \
     --timeout 120 \
     --access-logfile /var/log/atems/access.log \
     --error-logfile /var/log/atems/error.log \
@@ -177,9 +177,10 @@ nginx keeps every `ssl_protocols` value it sees in one server, so each file has 
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# Upstream
+# atems.service starts gunicorn.conf.py, which binds port 5000.
+# It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
-    server unix:/var/www/atems/atems.sock fail_timeout=0;
+    server 127.0.0.1:5000 fail_timeout=0;
 }
 
 # After port 443 is up, serve the ACME path and redirect every other request.
@@ -291,9 +292,10 @@ if [[ "$nginx_ssl_conf" -eq 1 ]] && openssl list -tls1_3 -tls-groups 2>/dev/null
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# Upstream
+# atems.service starts gunicorn.conf.py, which binds port 5000.
+# It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
-    server unix:/var/www/atems/atems.sock fail_timeout=0;
+    server 127.0.0.1:5000 fail_timeout=0;
 }
 
 # After port 443 is up, serve the ACME path and redirect every other request.
@@ -363,9 +365,10 @@ elif [[ "$nginx_ssl_conf" -eq 1 ]]; then
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# Upstream
+# atems.service starts gunicorn.conf.py, which binds port 5000.
+# It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
-    server unix:/var/www/atems/atems.sock fail_timeout=0;
+    server 127.0.0.1:5000 fail_timeout=0;
 }
 
 # After port 443 is up, serve the ACME path and redirect every other request.
@@ -435,9 +438,10 @@ else
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# Upstream
+# atems.service starts gunicorn.conf.py, which binds port 5000.
+# It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
-    server unix:/var/www/atems/atems.sock fail_timeout=0;
+    server 127.0.0.1:5000 fail_timeout=0;
 }
 
 # After port 443 is up, serve the ACME path and redirect every other request.
@@ -591,7 +595,7 @@ Update `/etc/systemd/system/atems.service`:
 ```ini
 ExecStart=/var/www/atems/.venv/bin/gunicorn \
     --workers 9 \
-    --bind unix:/var/www/atems/atems.sock \
+    --bind 127.0.0.1:5000 \
     ...
 ```
 
@@ -656,8 +660,8 @@ sudo systemctl restart atems
 # Check if ATEMS is running
 sudo systemctl status atems
 
-# Check socket file
-ls -la /var/www/atems/atems.sock
+# The unit listens on port 5000. It does not create atems.sock.
+curl -fsS http://127.0.0.1:5000/api/health
 
 # Check nginx error log
 sudo tail -f /var/log/nginx/atems_error.log
