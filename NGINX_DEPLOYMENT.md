@@ -177,7 +177,7 @@ nginx keeps every `ssl_protocols` value it sees in one server, so each file has 
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# atems.service starts gunicorn.conf.py, which binds port 5000.
+# atems.service loads gunicorn.conf.py, which sets bind to 127.0.0.1:5000.
 # It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
     server 127.0.0.1:5000 fail_timeout=0;
@@ -292,7 +292,7 @@ if [[ "$nginx_ssl_conf" -eq 1 ]] && openssl list -tls1_3 -tls-groups 2>/dev/null
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# atems.service starts gunicorn.conf.py, which binds port 5000.
+# atems.service loads gunicorn.conf.py, which sets bind to 127.0.0.1:5000.
 # It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
     server 127.0.0.1:5000 fail_timeout=0;
@@ -365,7 +365,7 @@ elif [[ "$nginx_ssl_conf" -eq 1 ]]; then
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# atems.service starts gunicorn.conf.py, which binds port 5000.
+# atems.service loads gunicorn.conf.py, which sets bind to 127.0.0.1:5000.
 # It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
     server 127.0.0.1:5000 fail_timeout=0;
@@ -438,7 +438,7 @@ else
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
 
-# atems.service starts gunicorn.conf.py, which binds port 5000.
+# atems.service loads gunicorn.conf.py, which sets bind to 127.0.0.1:5000.
 # It does not create atems.sock. Reach that process on loopback.
 upstream atems_app {
     server 127.0.0.1:5000 fail_timeout=0;

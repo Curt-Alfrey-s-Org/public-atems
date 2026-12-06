@@ -1,10 +1,11 @@
-# Gunicorn config. atems.service starts this file. It listens on port 5000
-# and does not create atems.sock. Nginx reaches it at 127.0.0.1:5000.
+# Gunicorn config. atems.service loads this file and does not pass --bind.
+# Listen on loopback only so clients cannot skip the TLS listener on port 443.
+# This file does not create atems.sock.
 # Multiple workers improve throughput (parallel request handling).
 # With PostgreSQL, we can use multiple workers safely (no "database is locked" issues).
 import os
 
-bind = "0.0.0.0:5000"
+bind = "127.0.0.1:5000"
 
 # WEB_CONCURRENCY (Heroku-style) or GUNICORN_WORKERS; default 4 for PostgreSQL
 # For SQLite, use 1 worker to avoid locking issues
