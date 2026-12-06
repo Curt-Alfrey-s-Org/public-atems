@@ -67,7 +67,7 @@ flask db upgrade
 | One-time: .env     | Copy .env.example to .env, set SECRET_KEY, DB URI, DEBUG=False, ADMIN_PASSWORD |
 | One-time: DB       | On server: `flask db upgrade` |
 | One-time: systemd  | Copy `atems.service` → /etc/systemd/system/, daemon-reload, enable, start |
-| One-time: Nginx    | Copy `web-sites-server/nginx-atems.conf` → /etc/nginx/sites-available/atems, link to sites-enabled, test, reload |
-| One-time: HTTPS    | Run `sudo certbot --nginx -d atems.example.com` |
+| One-time: Nginx    | Copy `web-sites-server/nginx-atems.conf` to sites-available, link sites-enabled, `nginx -t`, reload. That bootstrap serves only `/.well-known/acme-challenge/` and does not proxy the app. It is not the finished site. |
+| One-time: HTTPS    | `sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com`. Do not use `certbot --nginx`. After `fullchain.pem` exists, run the Enable HTTPS installer in `NGINX_DEPLOYMENT.md` so the port 443 server is installed. Stopping after certonly or after the port 80 file leaves the app on cleartext HTTP. |
 | One-time: DNS      | Cloudflare A record atems.example.com → 192.0.2.22 |
 | Update             | `sudo systemctl restart atems` |

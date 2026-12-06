@@ -14,7 +14,7 @@ Quick reference for running and using ATEMS (Automated Tool & Equipment Manageme
 2. **Dependencies** — `pip install -r requirements.txt`
 3. **Database** — Run migrations: `flask db upgrade` (or create DB and run migrations)
 4. **Demo users** (optional) — `ADMIN_PASSWORD=... USER_PASSWORD=... python scripts/seed_demo_users.py`
-5. **Run** — `python atems.py` or `gunicorn -c gunicorn.conf.py atems:create_app()`
+5. **Run** — `python atems.py` or `gunicorn -c gunicorn.conf.py --bind 127.0.0.1:5000 atems:create_app()`
 6. **Open** — http://localhost:5000 (or port from gunicorn)
 
 ---

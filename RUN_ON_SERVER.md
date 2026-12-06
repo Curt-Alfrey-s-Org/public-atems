@@ -49,16 +49,18 @@ Everything runs on the server. Repo lives there; build and run there.
    sudo systemctl enable --now atems
    ```
 
-8. **Nginx (reverse proxy):**
+8. **Nginx HTTP bootstrap.** This file serves only `/.well-known/acme-challenge/` and does not proxy the app. It is not the finished site.
    ```bash
    sudo cp web-sites-server/nginx-atems.conf /etc/nginx/sites-available/atems
-   sudo ln -s /etc/nginx/sites-available/atems /etc/nginx/sites-enabled/
+   sudo ln -sfn /etc/nginx/sites-available/atems /etc/nginx/sites-enabled/atems
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-9. **HTTPS (Let's Encrypt):**
+9. **HTTPS.** Obtain the certificate before enabling the port 443 server. `certbot certonly` does not edit nginx. Then run the **Enable HTTPS** installer in `NGINX_DEPLOYMENT.md` (the bash block under that heading). That installer proxies to `127.0.0.1:5000`. On a host install, `atems.service` passes `--bind 127.0.0.1:5000`, which overrides `gunicorn.conf.py`. That config file binds `0.0.0.0:5000` for Docker only. Compose publishes `127.0.0.1:5000:5000` and does not publish `0.0.0.0` on the host. It does not use `atems.sock`. Do not use `certbot --nginx`. Do not stop after the port 80 file.
    ```bash
-   sudo certbot --nginx -d atems.example.com
+   sudo mkdir -p /var/www/certbot
+   sudo certbot certonly --webroot -w /var/www/certbot -d atems.example.com
+   # After fullchain.pem exists, run the Enable HTTPS installer in NGINX_DEPLOYMENT.md.
    ```
 
 10. **DNS:** Cloudflare A record `atems.example.com` → 192.0.2.22

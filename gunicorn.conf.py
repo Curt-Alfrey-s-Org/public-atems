@@ -1,4 +1,9 @@
-# Gunicorn config — bind 0.0.0.0 for reverse proxy (Nginx) reachability
+# Docker bind. The image starts gunicorn with this file and no --bind flag.
+# Compose publishes 127.0.0.1:5000:5000. Docker forwards that host port to the
+# container interface, so the process inside the container must listen on
+# 0.0.0.0:5000. Do not publish 0.0.0.0 on the host.
+# atems.service passes --bind 127.0.0.1:5000, which overrides this file on a
+# host install. This file does not create atems.sock.
 # Multiple workers improve throughput (parallel request handling).
 # With PostgreSQL, we can use multiple workers safely (no "database is locked" issues).
 import os
