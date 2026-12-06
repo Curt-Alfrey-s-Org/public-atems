@@ -183,7 +183,7 @@ Once `fullchain.pem` and `privkey.pem` exist, install HTTPS. Do not leave the ap
 
 Copying the sample below without the installer leaves Groups unset. Do not pin `secp384r1`. OpenSSL 3.0 rejects `?` and the name `X25519MLKEM768`, so `nginx -t` of this sample still passes.
 
-The installer probes `openssl list -tls1_3 -tls-groups` and `nginx -v`. When `X25519MLKEM768` is present and nginx is 1.19.4 or newer, it installs TLS 1.3 only and sets Groups to that name with `ssl_conf_command`. When the group is absent, it still installs HTTPS. That profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, TLS 1.3, and Groups left unset. `ssl_conf_command` is written only when nginx is 1.19.4 or newer. On nginx 1.18 the same profile omits that directive. Do not pin `secp384r1`.
+The installer probes `openssl list -tls1_3 -tls-groups` and `sudo nginx -v`, the same binary as `sudo nginx -t`. When `X25519MLKEM768` is present and nginx is 1.19.4 or newer, it installs TLS 1.3 only and sets Groups to that name with `ssl_conf_command`. If the version cannot be read, it stops and does not install the legacy profile. When the group is absent, it still installs HTTPS. That profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, TLS 1.3, and Groups left unset. `ssl_conf_command` is written only when nginx is 1.19.4 or newer. On nginx 1.18 the same profile omits that directive. Do not pin `secp384r1`.
 
 nginx keeps every `ssl_protocols` value it sees in one server, so each file has one `ssl_protocols` line.
 
@@ -276,7 +276,7 @@ server {
 
 ### Enable HTTPS
 
-The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server. When the hybrid group is present and `nginx -v` is 1.19.4 or newer, the commands write TLS 1.3 only and then set Groups to `X25519MLKEM768`. When the group is absent, they still write HTTPS, labeled not post-quantum, and leave Groups unset. `ssl_conf_command` is included only on nginx 1.19.4 or newer. On nginx 1.18 that profile keeps TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3, and omits the directive. If `nginx -t` fails, the previous site is put back. Port 80 redirects with `$server_name` only in these HTTPS files, and still serves the ACME path.
+The certificate files from the previous step are already on disk. This reload is the first time nginx loads the port 443 server. When the hybrid group is present and `sudo nginx -v` is 1.19.4 or newer, the commands write TLS 1.3 only and then set Groups to `X25519MLKEM768`. If that version cannot be read, they stop and do not install the legacy profile. When the group is absent, they still write HTTPS, labeled not post-quantum, and leave Groups unset. `ssl_conf_command` is included only on nginx 1.19.4 or newer. On nginx 1.18 that profile keeps TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3, and omits the directive. If `nginx -t` fails, the previous site is put back. Port 80 redirects with `$server_name` only in these HTTPS files, and still serves the ACME path.
 
 ```bash
 if [[ ! -f /etc/letsencrypt/live/atems.example.com/fullchain.pem || ! -f /etc/letsencrypt/live/atems.example.com/privkey.pem ]]; then
@@ -288,9 +288,14 @@ fi
 sudo cp /etc/nginx/sites-available/atems /etc/nginx/sites-available/atems.http-only
 
 # ssl_conf_command arrived in nginx 1.19.4. nginx 1.18 rejects the directive.
-nginx_ver=$(nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9][0-9.]*\).*|\1|p')
+# Use the same binary as sudo nginx -t. An unreadable version must not select the legacy profile.
+nginx_ver=$(sudo nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9][0-9.]*\).*|\1|p')
+if [[ -z "$nginx_ver" ]]; then
+  echo "The nginx version could not be read. The port 443 server was not installed."
+  exit 1
+fi
 nginx_ssl_conf=0
-if [[ -n "$nginx_ver" ]] && printf '%s\n%s\n' '1.19.4' "$nginx_ver" | sort -C -V; then
+if printf '%s\n%s\n' '1.19.4' "$nginx_ver" | sort -C -V; then
   nginx_ssl_conf=1
 fi
 
@@ -439,7 +444,7 @@ server {
 }
 EOF
 else
-  echo "nginx ${nginx_ver:-unknown} is older than 1.19.4, so ssl_conf_command is omitted. This HTTPS profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3. Groups left unset. Do not pin secp384r1."
+  echo "nginx $nginx_ver is older than 1.19.4, so ssl_conf_command is omitted. This HTTPS profile is not post-quantum: TLS 1.2 limited to ECDHE and AES-256-GCM, plus TLS 1.3. Groups left unset. Do not pin secp384r1."
   sudo tee /etc/nginx/sites-available/atems >/dev/null <<'EOF'
 # Rate limiting
 limit_req_zone $binary_remote_addr zone=atems_limit:10m rate=10r/s;
