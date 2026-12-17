@@ -12,7 +12,7 @@
 - `export FLASK_APP=atems:create_app`
 - `flask db upgrade`
 - `python scripts/seed_user.py` (creates admin / admin123)
-- `python atems.py` or `gunicorn -c gunicorn.conf.py "atems:create_app()"`
+- `python atems.py` or `gunicorn -c gunicorn.conf.py --bind 127.0.0.1:5000 "atems:create_app()"`
 
 ## Testing
 
